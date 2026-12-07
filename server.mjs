@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-// MCP server for the Bambu Lab Wiki (https://wiki.bambulab.com).
-// Search goes through the wiki's public GraphQL endpoint; pages are read from
-// their public HTML and converted to Markdown.
+// MCP server for the Bambu Lab Wiki: search through its public GraphQL API, articles read from their HTML as Markdown.
 
+import domino from "@mixmark-io/domino";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
+import { z } from "zod";
 
 const BASE_URL = "https://wiki.bambulab.com";
 const USER_AGENT = "bambu-wiki-mcp/1.0";
@@ -16,26 +15,25 @@ const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 40;
 const DEFAULT_MAX_CHARS = 20_000;
 
-const LOCALE_RE = /^[a-z]{2}(?:-[a-z]{2,4})?$/i;
+const LOCALE = "[a-z]{2}(?:-[a-z]{2,4})?";
+const LOCALE_RE = new RegExp(`^${LOCALE}$`, "i");
+const SEARCH_LOCALE_RE = new RegExp(`^(?:all|${LOCALE})$`);
+// The wiki search only matches HMS codes written with dashes, as in 0300-0100-0001-0001.
 const HMS_CODE_RE = /\b(?:HMS[_\s-]*)?([0-9a-f]{4})[_\s-]([0-9a-f]{4})[_\s-]([0-9a-f]{4})[_\s-]([0-9a-f]{4})\b/gi;
-
-// ---------- HTTP ----------
+const IMAGE_MD_RE = /!\[([^\]]*)\]\([^)]*\)/g;
 
 async function request(url, init = {}) {
   try {
     return await fetch(url, {
       ...init,
-      headers: { "User-Agent": USER_AGENT, ...(init.headers ?? {}) },
+      headers: { "User-Agent": USER_AGENT, ...init.headers },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    const reason =
-      err?.name === "TimeoutError" ? `no answer within ${REQUEST_TIMEOUT_MS / 1000} s` : err?.message ?? String(err);
+    const reason = err.name === "TimeoutError" ? `no answer within ${REQUEST_TIMEOUT_MS / 1000} s` : err.message;
     throw new Error(`Could not reach wiki.bambulab.com (${reason}). Try again in a moment.`);
   }
 }
-
-// ---------- Search ----------
 
 const SEARCH_GQL = `query ($query: String!, $locale: String) {
   pages { search(query: $query, locale: $locale) {
@@ -45,12 +43,8 @@ const SEARCH_GQL = `query ($query: String!, $locale: String) {
   } }
 }`;
 
-// HMS codes appear in titles as 0300-0100-0001-0001; users often type them with
-// underscores or spaces, which the wiki search does not match.
-function normalizeQuery(query) {
-  return query
-    .trim()
-    .replace(HMS_CODE_RE, (_m, a, b, c, d) => [a, b, c, d].join("-").toUpperCase());
+function normalizeHmsCodes(query) {
+  return query.replace(HMS_CODE_RE, (_m, a, b, c, d) => [a, b, c, d].join("-").toUpperCase());
 }
 
 async function searchWiki(query, locale) {
@@ -69,74 +63,97 @@ function pageUrl(locale, path) {
   return `${BASE_URL}/${locale}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-// ---------- Page reading ----------
-
-const pageCache = new Map(); // "locale/path" -> { at, page }
-
-function decodeEntities(text) {
-  const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, code) => {
-    if (code[0] === "#") {
-      const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(n) ? String.fromCodePoint(n) : m;
-    }
-    return named[code.toLowerCase()] ?? m;
-  });
-}
-
-// Returns the inner HTML of the <template> starting at `marker`, honouring nested templates (tab sets).
-function extractTemplate(html, marker) {
-  const start = html.indexOf(marker);
-  if (start < 0) return null;
-  const tagRe = /<template\b|<\/template>/gi;
-  tagRe.lastIndex = start + marker.length;
-  let depth = 1;
-  for (let m; (m = tagRe.exec(html)); ) {
-    if (m[0][1] === "/") {
-      if (--depth === 0) return html.slice(start + marker.length, m.index);
-    } else depth++;
-  }
-  return null;
-}
-
-function parsePageAttributes(html) {
-  const tag = html.match(/<page\s([^>]*)>/);
-  const attrs = {};
-  if (!tag) return attrs;
-  for (const [, name, value] of tag[1].matchAll(/([:\w-]+)="([^"]*)"/g)) attrs[name] = decodeEntities(value);
-  return attrs;
-}
-
-// Accepts "x1/manual/foo", "/fr/x1/manual/foo" or a full wiki URL (with an optional #anchor).
+// Accepts "x1/manual/foo", "/fr/x1/manual/foo" or a full wiki URL, each with an optional #anchor.
 function parsePageRef(ref, fallbackLocale) {
-  let raw = ref.trim();
-  let anchor;
-  if (/^https?:\/\//i.test(raw)) {
-    const url = new URL(raw);
-    if (!/(^|\.)wiki\.bambulab\.com$/i.test(url.hostname)) {
-      throw new Error(`"${url.hostname}" is not the Bambu Lab Wiki. Pass a path such as "x1/manual/foo" or a wiki.bambulab.com URL.`);
-    }
-    raw = decodeURIComponent(url.pathname);
-    anchor = url.hash ? decodeURIComponent(url.hash.slice(1)) : undefined;
-  } else {
-    const hashAt = raw.indexOf("#");
-    if (hashAt >= 0) {
-      anchor = raw.slice(hashAt + 1);
-      raw = raw.slice(0, hashAt);
-    }
-    raw = raw.replace(/\?.*$/, "");
+  // The leading slash keeps a colon in the first segment from being read as a URL scheme.
+  const url = new URL(/^https?:\/\//i.test(ref) ? ref : `/${ref.replace(/^\/+/, "")}`, BASE_URL);
+  if (url.hostname !== "wiki.bambulab.com") {
+    throw new Error(`"${url.hostname}" is not the Bambu Lab Wiki. Pass a path such as "x1/manual/foo" or a wiki.bambulab.com URL.`);
   }
-  const segments = raw.split("/").filter(Boolean);
+  const segments = decodeURIComponent(url.pathname).split("/").filter(Boolean);
   let locale = fallbackLocale;
   if (segments.length > 1 && LOCALE_RE.test(segments[0])) locale = segments.shift().toLowerCase();
   if (!segments.length) throw new Error('Empty page path. Pass a path such as "x1/manual/foo" taken from search_bambu_wiki.');
-  return { locale, path: segments.join("/"), anchor };
+  return { locale, path: segments.join("/"), anchor: decodeURIComponent(url.hash.slice(1)) || undefined };
 }
 
-async function loadPage(locale, path) {
+// Records each heading's level, text and anchor id in `headings`, in document order.
+function createTurndown(headings) {
+  const td = new TurndownService({ codeBlockStyle: "fenced", bulletListMarker: "-", emDelimiter: "*" });
+  td.use(gfm);
+  // The reader is a model, not a Markdown renderer: keep codes like HMS_0300-... unescaped.
+  td.escape = (text) => text;
+  td.remove(["script", "style", "noscript"]);
+  td.addRule("tocAnchor", {
+    filter: (node) => node.nodeName === "A" && node.classList.contains("toc-anchor"),
+    replacement: () => "",
+  });
+  td.addRule("heading", {
+    filter: ["h1", "h2", "h3", "h4", "h5", "h6"],
+    replacement: (content, node) => {
+      const text = content.replace(/\s+/g, " ").trim();
+      if (!text) return "";
+      const level = Number(node.nodeName[1]);
+      headings.push({ level, text, id: node.id });
+      return `\n\n${"#".repeat(level)} ${text}\n\n`;
+    },
+  });
+  td.addRule("image", {
+    filter: "img",
+    replacement: (_content, node) => {
+      const src = (node.getAttribute("src") ?? "").replace(/\(/g, "%28").replace(/\)/g, "%29");
+      const alt = (node.getAttribute("alt") ?? "").replace(/[[\]]/g, "").trim();
+      const caption = /\.(png|jpe?g|gif|webp|svg)$/i.test(alt) ? "" : alt;
+      return src ? `![${caption}](${src})` : "";
+    },
+  });
+  td.addRule("media", {
+    filter: ["iframe", "video"],
+    replacement: (_content, node) => {
+      const src = node.getAttribute("src") || node.querySelector("source")?.getAttribute("src");
+      return src ? `\n\n[video: ${src}]\n\n` : "";
+    },
+  });
+  return td;
+}
+
+function convertArticle(contentsHtml) {
+  const headings = [];
+  const html = contentsHtml
+    // A template's children are not part of the DOM tree, so the wiki's tab sets would vanish.
+    .replace(/<(\/?)template\b[^>]*>/gi, "<$1div>")
+    .replace(/(href|src)="\/(?!\/)/gi, `$1="${BASE_URL}/`);
+  const markdown = createTurndown(headings)
+    .turndown(html)
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  // Index i of "\n<line>\n" in `padded` is index i of <line> in `markdown`.
+  const padded = `\n${markdown}\n`;
+  let from = 0;
+  for (const heading of headings) {
+    heading.start = padded.indexOf(`\n${"#".repeat(heading.level)} ${heading.text}\n`, from);
+    if (heading.start >= 0) from = heading.start + 1;
+  }
+  return { markdown, headings: headings.filter((h) => h.start >= 0) };
+}
+
+function parseTags(json) {
+  try {
+    return JSON.parse(json ?? "[]").map((tag) => tag.title || tag.tag);
+  } catch {
+    return [];
+  }
+}
+
+const articleCache = new Map(); // "locale/path" -> { at, article }
+
+async function loadArticle(locale, path) {
   const key = `${locale}/${path}`;
-  const cached = pageCache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.page;
+  const cached = articleCache.get(key);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.article;
+  articleCache.delete(key);
 
   const url = pageUrl(locale, path);
   const res = await request(url);
@@ -145,115 +162,50 @@ async function loadPage(locale, path) {
     throw new Error(`No wiki page at "${path}" in locale "${locale}". Find the right path with search_bambu_wiki${hint}.`);
   }
   if (!res.ok) throw new Error(`The wiki answered HTTP ${res.status} for ${url}. Try again in a moment.`);
-  const html = await res.text();
-  const contents = extractTemplate(html, '<template slot="contents">');
-  if (contents == null) throw new Error(`Could not find the article body on ${url}. The page layout may have changed.`);
 
-  const attrs = parsePageAttributes(html);
-  let tags = [];
-  try {
-    tags = JSON.parse(attrs[":tags"] ?? "[]").map((t) => t.title || t.tag);
-  } catch {
-    /* tags are optional */
-  }
-  const page = {
+  const doc = domino.createDocument(await res.text());
+  const page = doc.querySelector("page");
+  const contents = doc.querySelector('template[slot="contents"]');
+  if (!page || !contents) throw new Error(`Could not find the article body on ${url}. The page layout may have changed.`);
+
+  // Copy the strings so the cache does not keep the whole HTML response alive.
+  const article = structuredClone({
     url,
-    locale: attrs.locale || locale,
-    path: attrs.path || path,
-    title: attrs.title || path,
-    description: attrs.description || "",
-    updatedAt: attrs["updated-at"] || "",
-    tags,
-    contentsHtml: contents,
-  };
-
-  pageCache.set(key, { at: Date.now(), page });
-  if (pageCache.size > CACHE_MAX_ENTRIES) pageCache.delete(pageCache.keys().next().value);
-  return page;
+    title: page.getAttribute("title")?.trim() || path,
+    description: page.getAttribute("description")?.trim() ?? "",
+    updatedAt: page.getAttribute("updated-at") ?? "",
+    tags: parseTags(page.getAttribute(":tags")),
+    ...convertArticle(contents.innerHTML),
+  });
+  articleCache.set(key, { at: Date.now(), article });
+  if (articleCache.size > CACHE_MAX_ENTRIES) articleCache.delete(articleCache.keys().next().value);
+  return article;
 }
 
-function htmlToMarkdown(html, includeImages) {
-  const td = new TurndownService({
-    headingStyle: "atx",
-    codeBlockStyle: "fenced",
-    bulletListMarker: "-",
-    emDelimiter: "*",
-  });
-  td.use(gfm);
-  // The reader is a model, not a Markdown renderer: keep codes like HMS_0300-... unescaped.
-  td.escape = (text) => text;
-  td.remove(["script", "style", "noscript"]);
-  td.addRule("tocAnchor", {
-    filter: (node) => node.nodeName === "A" && /\btoc-anchor\b/.test(node.getAttribute("class") ?? ""),
-    replacement: () => "",
-  });
-  td.addRule("image", {
-    filter: "img",
-    replacement: (_content, node) => {
-      const src = node.getAttribute("src") ?? "";
-      let alt = (node.getAttribute("alt") ?? "").trim();
-      if (/\.(png|jpe?g|gif|webp|svg)$/i.test(alt)) alt = "";
-      if (includeImages && src) return `![${alt}](${src})`;
-      return alt ? `[image: ${alt}]` : "[image]";
-    },
-  });
-  td.addRule("media", {
-    filter: ["iframe", "video"],
-    replacement: (_content, node) => {
-      const src = node.getAttribute("src") || node.querySelector?.("source")?.getAttribute("src") || "";
-      return src ? `\n\n[video: ${src}]\n\n` : "";
-    },
-  });
+const slug = (text) => text.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 
-  const prepared = html
-    .replace(/<\/?template\b[^>]*>/gi, (tag) => (tag[1] === "/" ? "</div>" : "<div>"))
-    .replace(/(href|src)="\/(?!\/)/gi, `$1="${BASE_URL}/`);
-
-  return td
-    .turndown(prepared)
-    .replace(/[ \t]+$/gm, "")
-    .replace(/^(#{1,6})[ \t]+/gm, "$1 ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+function findHeading(headings, wanted) {
+  const byAnchor = headings.find((h) => h.id === wanted.replace(/^#/, ""));
+  if (byAnchor) return byAnchor;
+  const target = slug(wanted);
+  if (!target) return undefined;
+  return headings.find((h) => slug(h.text) === target) ?? headings.find((h) => slug(h.text).includes(target));
 }
 
-// Headings outside fenced code blocks, with their line index.
-function listHeadings(lines) {
-  const headings = [];
-  let inFence = false;
-  lines.forEach((line, i) => {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    const m = !inFence && line.match(/^(#{1,6})\s+(.*)$/);
-    if (m) headings.push({ line: i, level: m[1].length, text: m[2].trim() });
-  });
-  return headings;
+function sectionText({ markdown, headings }, heading) {
+  const next = headings.find((h) => h.start > heading.start && h.level <= heading.level);
+  return markdown.slice(heading.start, next?.start).trim();
 }
 
-const slug = (s) =>
-  s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9À-￿]+/g, "");
-
-function selectSection(markdown, wanted) {
-  const lines = markdown.split("\n");
-  const headings = listHeadings(lines);
-  // Anchors look like "#h-2-unclog-with-a-pin-tool"; drop the "h-" prefix the wiki adds before numbers.
-  const target = slug(wanted.replace(/^#?h-(?=\d)/i, ""));
-  if (!target) return null;
-  const hit =
-    headings.find((h) => slug(h.text) === target) ?? headings.find((h) => slug(h.text).includes(target));
-  if (!hit) return null;
-  const next = headings.find((h) => h.line > hit.line && h.level <= hit.level);
-  return lines.slice(hit.line, next ? next.line : lines.length).join("\n").trim();
-}
-
-function tableOfContents(markdown) {
-  return listHeadings(markdown.split("\n"))
+function tableOfContents(headings) {
+  return headings
     .filter((h) => h.level <= 3)
     .map((h) => `${"  ".repeat(Math.max(0, h.level - 2))}- ${h.text}`)
     .join("\n");
+}
+
+function imagePlaceholders(markdown) {
+  return markdown.replace(IMAGE_MD_RE, (_m, alt) => (alt ? `[image: ${alt}]` : "[image]"));
 }
 
 // Cuts at a line break near the limit so Markdown structures stay intact.
@@ -265,7 +217,17 @@ function cutAt(text, offset, maxChars) {
   return { chunk: text.slice(offset, end), end };
 }
 
-// ---------- MCP server ----------
+function articleHeader(article, heading, offset) {
+  const lines = [`# ${article.title}`, `URL: ${article.url}`];
+  const details = [];
+  if (article.updatedAt) details.push(`Last updated: ${article.updatedAt.slice(0, 10)}`);
+  if (article.tags.length) details.push(`Tags: ${article.tags.join(", ")}`);
+  if (details.length) lines.push(details.join(" · "));
+  if (article.description && article.description !== article.title) lines.push(`Summary: ${article.description}`);
+  if (heading) lines.push(`Section: ${heading.text}`);
+  if (offset > 0) lines.push(`(continuing from character ${offset})`);
+  return lines.join("\n");
+}
 
 const server = new McpServer(
   { name: "bambu-wiki", version: "1.0.0" },
@@ -283,7 +245,6 @@ const server = new McpServer(
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const textResult = (text) => ({ content: [{ type: "text", text }] });
-const errorResult = (err) => ({ content: [{ type: "text", text: `Error: ${err.message ?? err}` }], isError: true });
 
 server.registerTool(
   "search_bambu_wiki",
@@ -308,7 +269,7 @@ server.registerTool(
         .string()
         .trim()
         .toLowerCase()
-        .regex(/^(all|[a-z]{2}(-[a-z]{2,4})?)$/, "Use a language code such as 'en', 'fr', 'de', 'zh', or 'all'")
+        .regex(SEARCH_LOCALE_RE, "Use a language code such as 'en', 'fr', 'de', 'zh', or 'all'")
         .default("en")
         .describe("Wiki language: 'en' (default, most complete), 'fr', 'de', 'es', 'it', 'ja', 'zh'... or 'all'"),
       limit: z.number().int().min(1).max(30).default(10).describe("Maximum number of results to return (1-30)"),
@@ -316,30 +277,27 @@ server.registerTool(
     annotations: READ_ONLY,
   },
   async ({ query, locale, limit }) => {
-    try {
-      const searchQuery = normalizeQuery(query);
-      const { results, suggestions, totalHits } = await searchWiki(searchQuery, locale === "all" ? null : locale);
-      if (!results.length) {
-        const tips = suggestions?.length ? ` The wiki suggests: ${suggestions.join(", ")}.` : "";
-        const langTip = locale === "en" ? "" : ' Or search with locale "en", which has the most articles.';
-        return textResult(
-          `No wiki article found for "${searchQuery}" (locale ${locale}).${tips} Try fewer or different keywords, ` +
-            `in English, e.g. a part name plus the symptom.${langTip}`,
-        );
-      }
-      const shown = results.slice(0, limit);
-      const lines = shown.map((r, i) => {
-        const out = [`${i + 1}. ${r.title.trim()}`, `   path: ${r.path}  (locale ${r.locale})`, `   ${pageUrl(r.locale, r.path)}`];
-        const desc = (r.description ?? "").trim();
-        if (desc && desc !== r.title.trim()) out.push(`   ${desc}`);
-        return out.join("\n");
-      });
-      const total = totalHits ?? results.length;
-      const header = `Top ${shown.length} of ${total} matches for "${searchQuery}" (locale ${locale}), best first:`;
-      return textResult(`${header}\n\n${lines.join("\n\n")}\n\nRead an article with read_bambu_wiki_page using its path.`);
-    } catch (err) {
-      return errorResult(err);
+    const searchQuery = normalizeHmsCodes(query);
+    const { results, suggestions, totalHits } = await searchWiki(searchQuery, locale === "all" ? null : locale);
+    if (!results.length) {
+      const wikiTip = suggestions?.length ? ` The wiki suggests: ${suggestions.join(", ")}.` : "";
+      const localeTip = locale === "en" ? "" : ' Or search with locale "en", which has the most articles.';
+      return textResult(
+        `No wiki article found for "${searchQuery}" (locale ${locale}).${wikiTip} Try fewer or different keywords, ` +
+          `in English, e.g. a part name plus the symptom.${localeTip}`,
+      );
     }
+    const shown = results.slice(0, limit).map((r, i) => {
+      const title = r.title.trim();
+      const description = r.description?.trim();
+      const lines = [`${i + 1}. ${title}`, `   path: ${r.path}  (locale ${r.locale})`, `   ${pageUrl(r.locale, r.path)}`];
+      if (description && description !== title) lines.push(`   ${description}`);
+      return lines.join("\n");
+    });
+    return textResult(
+      `Top ${shown.length} of ${totalHits ?? results.length} matches for "${searchQuery}" (locale ${locale}), best first:\n\n` +
+        `${shown.join("\n\n")}\n\nRead an article with read_bambu_wiki_page using its path.`,
+    );
   },
 );
 
@@ -382,58 +340,41 @@ server.registerTool(
         .min(1000)
         .max(100_000)
         .default(DEFAULT_MAX_CHARS)
-        .describe("Maximum characters of article text to return (default 20000)"),
+        .describe(`Maximum characters of article text to return (default ${DEFAULT_MAX_CHARS})`),
       include_images: z.boolean().default(false).describe("Include image URLs as Markdown images"),
     },
     annotations: READ_ONLY,
   },
   async ({ path, locale, section, offset, max_chars, include_images }) => {
-    try {
-      const ref = parsePageRef(path, locale);
-      const page = await loadPage(ref.locale, ref.path);
-      const full = htmlToMarkdown(page.contentsHtml, include_images);
-      const wantedSection = section || ref.anchor;
+    const ref = parsePageRef(path, locale);
+    const article = await loadArticle(ref.locale, ref.path);
 
-      let body = full;
-      let note = "";
-      if (wantedSection) {
-        const part = selectSection(full, wantedSection);
-        if (part) body = part;
-        else if (section) {
-          return errorResult(
-            new Error(`No heading matching "${section}" in this article. Its headings are:\n${tableOfContents(full) || "(none)"}`),
-          );
-        } else note = `(The #${ref.anchor} anchor of the URL matched no heading; showing the whole article.)\n\n`;
-      }
-
-      if (offset >= body.length && body.length > 0) {
-        return errorResult(new Error(`offset ${offset} is past the end of the text (${body.length} characters).`));
-      }
-      const { chunk, end } = cutAt(body, offset, max_chars);
-
-      const meta = [`# ${page.title.trim()}`, `URL: ${page.url}`];
-      const details = [];
-      if (page.updatedAt) details.push(`Last updated: ${page.updatedAt.slice(0, 10)}`);
-      if (page.tags.length) details.push(`Tags: ${page.tags.join(", ")}`);
-      if (details.length) meta.push(details.join(" · "));
-      if (page.description && page.description !== page.title) meta.push(`Summary: ${page.description.trim()}`);
-      if (wantedSection && body !== full) meta.push(`Section: ${wantedSection}`);
-
-      let footer = "";
-      if (end < body.length) {
-        const toc = !wantedSection ? tableOfContents(full) : "";
-        footer =
-          `\n\n---\n[Cut: characters ${offset}-${end} of ${body.length}. Call again with offset=${end} to continue` +
-          (toc ? `, or pass section with one of these headings:\n${toc}` : ".") +
-          "]";
-      }
-      const header = offset > 0 ? `${meta.join("\n")}\n(continuing from character ${offset})` : meta.join("\n");
-      return textResult(`${header}\n\n${note}${chunk || "(This article has no text.)"}${footer}`);
-    } catch (err) {
-      return errorResult(err);
+    const wanted = section || ref.anchor;
+    const heading = wanted ? findHeading(article.headings, wanted) : undefined;
+    if (section && !heading) {
+      const toc = tableOfContents(article.headings) || "(none)";
+      throw new Error(`No heading matching "${section}" in this article. Its headings are:\n${toc}`);
     }
+    const anchorNote =
+      wanted && !heading ? `(The #${ref.anchor} anchor of the URL matched no heading; showing the whole article.)\n\n` : "";
+
+    const selected = heading ? sectionText(article, heading) : article.markdown;
+    const body = include_images ? selected : imagePlaceholders(selected);
+    if (offset > 0 && offset >= body.length) {
+      throw new Error(`offset ${offset} is past the end of the text (${body.length} characters).`);
+    }
+    const { chunk, end } = cutAt(body, offset, max_chars);
+
+    let footer = "";
+    if (end < body.length) {
+      const toc = heading ? "" : tableOfContents(article.headings);
+      footer =
+        `\n\n---\n[Cut: characters ${offset}-${end} of ${body.length}. Call again with offset=${end} to continue` +
+        (toc ? `, or pass section with one of these headings:\n${toc}` : ".") +
+        "]";
+    }
+    return textResult(`${articleHeader(article, heading, offset)}\n\n${anchorNote}${chunk || "(This article has no text.)"}${footer}`);
   },
 );
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
+await server.connect(new StdioServerTransport());

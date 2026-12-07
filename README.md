@@ -21,7 +21,7 @@ Unofficial project, not affiliated with Bambu Lab. It only reads public pages an
 Requires Node.js 18 or later.
 
 ```bash
-git clone https://github.com/<your-account>/bambu-wiki-mcp.git
+git clone https://github.com/Sh0oya/bambu-wiki-mcp.git
 cd bambu-wiki-mcp
 npm install
 ```
