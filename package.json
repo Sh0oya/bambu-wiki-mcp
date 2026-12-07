@@ -1,6 +1,7 @@
 {
   "name": "bambu-wiki-mcp",
   "version": "1.0.0",
+  "mcpName": "io.github.Sh0oya/bambu-wiki-mcp",
   "description": "MCP server that lets Claude, Cursor and other AI assistants search and read the official Bambu Lab Wiki: troubleshooting, HMS error codes, AMS, maintenance and Bambu Studio guides.",
   "keywords": [
     "mcp",

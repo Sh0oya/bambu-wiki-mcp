@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Sh0oya/bambu-wiki-mcp",
+  "title": "Bambu Lab Wiki",
+  "description": "Search and read the official Bambu Lab Wiki: troubleshooting, HMS error codes, AMS, Bambu Studio.",
+  "repository": {
+    "url": "https://github.com/Sh0oya/bambu-wiki-mcp",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "bambu-wiki-mcp",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
