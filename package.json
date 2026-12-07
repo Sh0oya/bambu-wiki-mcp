@@ -1,0 +1,26 @@
+{
+  "name": "bambu-wiki-mcp",
+  "version": "1.0.0",
+  "description": "MCP server to search and read the Bambu Lab Wiki (wiki.bambulab.com)",
+  "type": "module",
+  "main": "server.mjs",
+  "bin": {
+    "bambu-wiki-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test/smoke.mjs"
+  },
+  "files": [
+    "server.mjs"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "turndown": "7.2.5",
+    "turndown-plugin-gfm": "1.0.2",
+    "zod": "4.6.7"
+  }
+}
