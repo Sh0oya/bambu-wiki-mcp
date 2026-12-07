@@ -1,5 +1,6 @@
 # Bambu Lab Wiki MCP Server
 
+[![npm](https://img.shields.io/npm/v/bambu-wiki-mcp.svg)](https://www.npmjs.com/package/bambu-wiki-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 18+](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
 [![Model Context Protocol](https://img.shields.io/badge/MCP-server-8A2BE2.svg)](https://modelcontextprotocol.io)
@@ -50,24 +51,16 @@ Bambu Handy. When Bambu Lab adds a printer to the wiki, the server finds its pag
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 18 or later.
+You need [Node.js](https://nodejs.org) 18 or later. The server is published on npm as
+[`bambu-wiki-mcp`](https://www.npmjs.com/package/bambu-wiki-mcp), so your assistant can start it with `npx`: there is
+nothing to clone or install by hand.
 
-### 1. Install
-
-```bash
-git clone https://github.com/Sh0oya/bambu-wiki-mcp.git
-cd bambu-wiki-mcp
-npm install
-```
-
-### 2. Connect it to your AI assistant
-
-Replace `/absolute/path/to/bambu-wiki-mcp` with the folder you cloned.
+### 1. Connect it to your AI assistant
 
 **Claude Code**
 
 ```bash
-claude mcp add --scope user bambu-wiki -- node /absolute/path/to/bambu-wiki-mcp/server.mjs
+claude mcp add --scope user bambu-wiki -- npx -y bambu-wiki-mcp
 ```
 
 **Claude Desktop**: open Settings > Developer > Edit Config, add the server to `claude_desktop_config.json`, then
@@ -77,14 +70,15 @@ restart Claude Desktop.
 {
   "mcpServers": {
     "bambu-wiki": {
-      "command": "node",
-      "args": ["/absolute/path/to/bambu-wiki-mcp/server.mjs"]
+      "command": "npx",
+      "args": ["-y", "bambu-wiki-mcp"]
     }
   }
 }
 ```
 
-On Windows, if Claude Desktop cannot find `node`, put the full path to `node.exe` in `command`.
+On Windows, if Claude Desktop cannot start `npx`, use `"command": "cmd"` with
+`"args": ["/c", "npx", "-y", "bambu-wiki-mcp"]`.
 
 **Cursor**: add the same `mcpServers` block to `~/.cursor/mcp.json`.
 
@@ -95,14 +89,25 @@ On Windows, if Claude Desktop cannot find `node`, put the full path to `node.exe
   "servers": {
     "bambu-wiki": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/bambu-wiki-mcp/server.mjs"]
+      "command": "npx",
+      "args": ["-y", "bambu-wiki-mcp"]
     }
   }
 }
 ```
 
-**Any other MCP client**: start `node /absolute/path/to/bambu-wiki-mcp/server.mjs` as a stdio server.
+**Any other MCP client**: run `npx -y bambu-wiki-mcp` as a stdio server. The server is also listed in the
+[official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.Sh0oya/bambu-wiki-mcp`.
+
+### 2. Or run it from a clone
+
+```bash
+git clone https://github.com/Sh0oya/bambu-wiki-mcp.git
+cd bambu-wiki-mcp
+npm install
+```
+
+Then point your client at `node /absolute/path/to/bambu-wiki-mcp/server.mjs` instead of `npx -y bambu-wiki-mcp`.
 
 ### 3. Check that it works
 
