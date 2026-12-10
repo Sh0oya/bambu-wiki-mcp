@@ -1,0 +1,10 @@
+name: Idea
+description: Something you would like to ask your assistant
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to ask, and what should the answer contain?
+    validations:
+      required: true

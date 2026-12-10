@@ -1,0 +1,30 @@
+name: Bug report
+description: A tool returned an error or a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked, what you got and what you expected. Remove anything private from pasted results.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: AI assistant
+      placeholder: Claude Code, Claude Desktop, Cursor...
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: studio
+    attributes:
+      label: Bambu Studio version and printer
+      description: For a problem with the Bambu Studio tools.
