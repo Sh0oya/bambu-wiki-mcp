@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// MCP server for the Bambu Lab Wiki: search through its public GraphQL API, articles read from their HTML as Markdown.
+// MCP server for Bambu Lab: the wiki (searched through its public GraphQL API, articles read as Markdown) and, from
+// studio.mjs, the Bambu Studio installation on this computer.
 
+import { readFileSync } from "node:fs";
 import domino from "@mixmark-io/domino";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -9,8 +11,9 @@ import { gfm } from "turndown-plugin-gfm";
 import { z } from "zod";
 import { registerStudioTools, STUDIO_INSTRUCTIONS } from "./studio.mjs";
 
+const { version: VERSION } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 const BASE_URL = "https://wiki.bambulab.com";
-const USER_AGENT = "bambu-wiki-mcp/1.0";
+const USER_AGENT = `bambu-lab-mcp/${VERSION}`;
 const REQUEST_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 40;
@@ -107,6 +110,12 @@ function createTurndown(headings) {
       const caption = /\.(png|jpe?g|gif|webp|svg)$/i.test(alt) ? "" : alt;
       return src ? `![${caption}](${src})` : "";
     },
+  });
+  // The GFM plugin leaves a table without a header row as raw HTML; its rows read fine as Markdown.
+  td.addRule("headerlessTable", {
+    filter: (node) =>
+      node.nodeName === "TABLE" && !node.querySelector("thead") && ![...(node.rows[0]?.cells ?? [])].some((c) => c.nodeName === "TH"),
+    replacement: (content) => `\n\n${content.trim()}\n\n`,
   });
   td.addRule("media", {
     filter: ["iframe", "video"],
@@ -231,7 +240,7 @@ function articleHeader(article, heading, offset) {
 }
 
 const server = new McpServer(
-  { name: "bambu-lab", version: "1.0.0" },
+  { name: "bambu-lab", version: VERSION },
   {
     instructions:
       "Official Bambu Lab Wiki (wiki.bambulab.com): manuals, maintenance, troubleshooting, HMS error codes, " +

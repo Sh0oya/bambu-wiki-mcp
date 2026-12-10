@@ -1,6 +1,7 @@
 // Read-only access to the local Bambu Studio installation: setup, presets, .3mf projects and offline HMS codes.
-// It never writes a file, and it never returns the printer access code or the full serial number.
+// It never writes a file, and it never returns the printer access code, a saved password or the full serial number.
 
+import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
@@ -42,11 +43,13 @@ const KEY_SETTINGS = {
 // ---------------------------------------------------------------------------------------------------------------
 // Locations
 
-function studioDataDir() {
+export function studioDataDir() {
   if (process.env.BAMBU_STUDIO_DIR) return process.env.BAMBU_STUDIO_DIR;
   if (process.platform === "win32") return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "BambuStudio");
   if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "BambuStudio");
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "BambuStudio");
+  const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "BambuStudio");
+  const flatpakDir = join(homedir(), ".var", "app", "com.bambulab.BambuStudio", "config", "BambuStudio");
+  return !existsSync(dir) && existsSync(flatpakDir) ? flatpakDir : dir;
 }
 
 // The installed profiles cover the other vendors; the data folder holds the up-to-date Bambu Lab ones.
@@ -56,6 +59,9 @@ function installedProfilesDir() {
   if (process.platform === "darwin") return "/Applications/BambuStudio.app/Contents/Resources/profiles";
   return undefined;
 }
+
+// Opening a \\server\share path makes Windows send the user's credentials to that server.
+const isNetworkPath = (path) => /^[\\/]{2}/.test(path);
 
 const exists = (path) => stat(path).then(() => true, () => false);
 
@@ -96,6 +102,12 @@ function formatValue(value, maxChars = MAX_VALUE_CHARS) {
   const text = String(scalar(value) ?? "").replace(/\r?\n/g, "\\n");
   return text.length > maxChars ? `${text.slice(0, maxChars)}… (${text.length} characters)` : text;
 }
+
+// Printer presets can hold the password or API key of a print server such as OctoPrint.
+const CREDENTIAL_KEY_RE = /api_?key|password|access_code|token|secret/i;
+
+const formatSetting = (key, value, maxChars) =>
+  CREDENTIAL_KEY_RE.test(key) && scalar(value) ? "(hidden)" : formatValue(value, maxChars);
 
 // Local date as YYYY-MM-DD: the Swedish locale formats dates that way.
 const formatDate = (date) => date.toLocaleDateString("sv-SE");
@@ -455,6 +467,9 @@ async function resolveProjectPath(ref) {
   }
   if (isAbsolute(ref) || /[\\/]/.test(ref)) {
     if (!/\.3mf$/i.test(ref)) throw new Error(`${ref} is not a .3mf project file.`);
+    if (isNetworkPath(ref) && !recent.includes(ref)) {
+      throw new Error("Network paths are only read for projects already opened in Bambu Studio. Copy the file to this computer first.");
+    }
     return resolve(ref);
   }
   const matches = recent.filter((path) => matchesWords(basename(path), ref));
@@ -625,7 +640,7 @@ async function describePreset(name, type, settingPatterns, full) {
     lines.push("", `## Your changes compared with ${chain[1].name} (${keys.length})`, "");
     lines.push("| Setting | Yours | Parent |", "| --- | --- | --- |");
     for (const key of keys) {
-      lines.push(`| ${key} | ${formatValue(own[key], 120)} | ${formatValue(parent[key] ?? "(not set)", 120)} |`);
+      lines.push(`| ${key} | ${formatSetting(key, own[key], 120)} | ${formatSetting(key, parent[key] ?? "(not set)", 120)} |`);
     }
   }
 
@@ -637,12 +652,13 @@ async function describePreset(name, type, settingPatterns, full) {
   const heading = full ? "All resolved settings" : settingPatterns?.length ? "Requested settings" : "Key settings";
   lines.push("", `## ${heading} (${keys.length})`, "");
   if (!keys.length) lines.push(`No setting matches ${settingPatterns.join(", ")}.`);
-  for (const key of keys) lines.push(`- ${key}: ${formatValue(settings[key], settingPatterns?.length ? 4000 : MAX_VALUE_CHARS)}`);
+  for (const key of keys) lines.push(`- ${key}: ${formatSetting(key, settings[key], settingPatterns?.length ? 4000 : MAX_VALUE_CHARS)}`);
   if (!full) lines.push("", "Pass settings (names or parts of names, e.g. 'temperature') or full=true for more.");
   return lines.join("\n");
 }
 
 async function listProjects(folder, limit) {
+  if (folder && isNetworkPath(folder)) throw new Error("Network folders are not scanned. Pass a local folder or a mapped drive.");
   const paths = folder ? await findProjectFiles(resolve(folder)) : recentProjects(await loadConfig());
   if (!paths.length) return folder ? `No .3mf project found in ${folder}.` : "Bambu Studio has no recent project.";
   if (folder) {
@@ -762,7 +778,7 @@ async function describeProject(ref, settingPatterns, includeThumbnails) {
     const keys = pickSettings(s, settingPatterns);
     lines.push("", `## Requested project settings (${keys.length})`);
     if (!keys.length) lines.push(`No setting matches ${settingPatterns.join(", ")}.`);
-    for (const key of keys) lines.push(`- ${key}: ${formatValue(s[key], 4000)}`);
+    for (const key of keys) lines.push(`- ${key}: ${formatSetting(key, s[key], 4000)}`);
   } else if (project.settings) {
     lines.push("", "Pass settings (names or parts of names, e.g. 'speed') to read any of the project's settings.");
   }

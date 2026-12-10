@@ -1,8 +1,8 @@
 {
-  "name": "bambu-wiki-mcp",
-  "version": "1.0.0",
-  "mcpName": "io.github.Sh0oya/bambu-wiki-mcp",
-  "description": "MCP server that lets Claude, Cursor and other AI assistants search and read the official Bambu Lab Wiki: troubleshooting, HMS error codes, AMS, maintenance and Bambu Studio guides.",
+  "name": "bambu-lab-mcp",
+  "version": "1.1.0",
+  "mcpName": "io.github.Sh0oya/bambu-lab-mcp",
+  "description": "MCP server that connects Claude, Cursor and other AI assistants to the official Bambu Lab Wiki and to your own Bambu Studio: presets, .3mf projects, AMS and HMS error codes. Read-only.",
   "keywords": [
     "mcp",
     "mcp-server",
@@ -10,6 +10,9 @@
     "bambu-lab",
     "bambulab",
     "bambu-studio",
+    "bambu-studio-presets",
+    "3mf",
+    "slicer",
     "3d-printing",
     "3d-printer",
     "hms-error-codes",
@@ -20,24 +23,26 @@
     "cursor",
     "ai-assistant"
   ],
-  "homepage": "https://github.com/Sh0oya/bambu-wiki-mcp#readme",
+  "homepage": "https://github.com/Sh0oya/bambu-lab-mcp#readme",
   "bugs": {
-    "url": "https://github.com/Sh0oya/bambu-wiki-mcp/issues"
+    "url": "https://github.com/Sh0oya/bambu-lab-mcp/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Sh0oya/bambu-wiki-mcp.git"
+    "url": "git+https://github.com/Sh0oya/bambu-lab-mcp.git"
   },
   "license": "MIT",
   "author": "Sh0oya",
   "type": "module",
   "main": "server.mjs",
   "bin": {
-    "bambu-wiki-mcp": "server.mjs"
+    "bambu-lab-mcp": "server.mjs"
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/smoke.mjs && node test/studio.mjs"
+    "test": "node --test test/studio.test.mjs",
+    "test:wiki": "node --test test/wiki.test.mjs",
+    "test:local": "node --test test/local.test.mjs"
   },
   "files": [
     "server.mjs",
