@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { z } from "zod";
+import { registerStudioTools, STUDIO_INSTRUCTIONS } from "./studio.mjs";
 
 const BASE_URL = "https://wiki.bambulab.com";
 const USER_AGENT = "bambu-wiki-mcp/1.0";
@@ -230,7 +231,7 @@ function articleHeader(article, heading, offset) {
 }
 
 const server = new McpServer(
-  { name: "bambu-wiki", version: "1.0.0" },
+  { name: "bambu-lab", version: "1.0.0" },
   {
     instructions:
       "Official Bambu Lab Wiki (wiki.bambulab.com): manuals, maintenance, troubleshooting, HMS error codes, " +
@@ -239,7 +240,8 @@ const server = new McpServer(
       "accessory, error code or Bambu software, use these tools before answering from memory: search_bambu_wiki " +
       "first, then read_bambu_wiki_page on the most relevant results, and cite the page URLs in the answer. " +
       'Search with short English keywords and locale "en" (the most complete language), then answer in the ' +
-      'user\'s language; use locale "fr" or another only when the user wants the wiki\'s own text in that language.',
+      'user\'s language; use locale "fr" or another only when the user wants the wiki\'s own text in that language.' +
+      STUDIO_INSTRUCTIONS,
   },
 );
 
@@ -376,5 +378,7 @@ server.registerTool(
     return textResult(`${articleHeader(article, heading, offset)}\n\n${anchorNote}${chunk || "(This article has no text.)"}${footer}`);
   },
 );
+
+registerStudioTools(server);
 
 await server.connect(new StdioServerTransport());

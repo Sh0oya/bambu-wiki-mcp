@@ -37,10 +37,12 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs && node test/studio.mjs"
   },
   "files": [
-    "server.mjs"
+    "server.mjs",
+    "studio.mjs",
+    "zip.mjs"
   ],
   "engines": {
     "node": ">=18"

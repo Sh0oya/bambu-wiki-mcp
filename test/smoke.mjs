@@ -16,9 +16,9 @@ async function call(name, args) {
 const ARTICLE = "a1-mini/troubleshooting/nozzle-clog";
 
 const checks = {
-  "lists both tools": async () => {
-    const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["read_bambu_wiki_page", "search_bambu_wiki"]);
+  "lists both wiki tools": async () => {
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    for (const name of ["read_bambu_wiki_page", "search_bambu_wiki"]) assert.ok(names.includes(name), name);
   },
   "finds an article": async () => {
     const { text, isError } = await call("search_bambu_wiki", { query: "A1 mini nozzle clog", limit: 3 });

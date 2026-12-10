@@ -174,6 +174,24 @@ Section: Tools needed
 [image]
 ```
 
+## Bambu Studio tools (local)
+
+These tools read the Bambu Studio installation on your computer. They never write a file, never contact a printer,
+and never return the printer's LAN access code or its full serial number.
+
+| Tool | What it returns |
+| --- | --- |
+| `get_bambu_studio_setup` | Studio version, the printer, process and filaments currently selected, your printers and nozzles, the linked printer's AMS slots and flow-rate calibrations, and your recent projects |
+| `list_bambu_presets` | Your filament, process and printer presets with their parent preset and number of changes, or a search in the built-in profiles (`source: "system"`) |
+| `read_bambu_preset` | A preset's inheritance chain, your changes side by side with the parent's values, and its key or requested settings |
+| `list_bambu_projects` | Recent projects, or the `.3mf` files of a folder, with printer, process, filaments and plates |
+| `read_bambu_project` | A project's MakerWorld credits, saved presets, settings changed from the system presets, plates, objects, and for sliced projects the print time and filament used; plate previews on request |
+| `lookup_bambu_error_code` | The message of an HMS or print error code for each printer model, from the HMS data Bambu Studio downloads, in any of its languages |
+
+Bambu Studio's data folder is found automatically (`%APPDATA%\BambuStudio` on Windows, `~/Library/Application
+Support/BambuStudio` on macOS, `~/.config/BambuStudio` on Linux). Set `BAMBU_STUDIO_DIR` to use another one, and
+`BAMBU_STUDIO_PROFILES` for the folder of the installed profiles.
+
 ## How does it compare with other Bambu Lab MCP servers?
 
 Most Bambu Lab MCP servers control the printer itself, over the local network or the Bambu cloud. This server
