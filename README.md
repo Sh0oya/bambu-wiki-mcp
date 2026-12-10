@@ -1,6 +1,7 @@
 # Bambu Lab MCP Server
 
 [![CI](https://github.com/Sh0oya/bambu-lab-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Sh0oya/bambu-lab-mcp/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/bambu-lab-mcp.svg)](https://www.npmjs.com/package/bambu-lab-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 18+](https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg)](https://nodejs.org)
 [![GitHub stars](https://img.shields.io/github/stars/Sh0oya/bambu-lab-mcp?style=social)](https://github.com/Sh0oya/bambu-lab-mcp)
@@ -16,11 +17,11 @@ your own Bambu Studio presets, projects and AMS setup, so the answer fits your s
 In Claude Code, one command installs it:
 
 ```bash
-claude mcp add --scope user bambu-lab -- npx -y github:Sh0oya/bambu-lab-mcp
+claude mcp add --scope user bambu-lab -- npx -y bambu-lab-mcp
 ```
 
-[![Install in Cursor](https://img.shields.io/badge/Install_in-Cursor-000000?style=for-the-badge)](https://cursor.com/en/install-mcp?name=bambu-lab&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImdpdGh1YjpTaDBveWEvYmFtYnUtbGFiLW1jcCJdfQ%3D%3D)
-[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?style=for-the-badge)](https://insiders.vscode.dev/redirect/mcp/install?name=bambu-lab&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22github%3ASh0oya%2Fbambu-lab-mcp%22%5D%7D)
+[![Install in Cursor](https://img.shields.io/badge/Install_in-Cursor-000000?style=for-the-badge)](https://cursor.com/en/install-mcp?name=bambu-lab&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImJhbWJ1LWxhYi1tY3AiXX0%3D)
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?style=for-the-badge)](https://insiders.vscode.dev/redirect/mcp/install?name=bambu-lab&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22bambu-lab-mcp%22%5D%7D)
 
 It is free, read-only, and needs no account, API key or printer connection. For Claude Desktop and other apps, see
 [Install](#install). This is an unofficial project, not affiliated with Bambu Lab.
@@ -39,8 +40,7 @@ It is free, read-only, and needs no account, API key or printer connection. For 
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 18 or later and [Git](https://git-scm.com). Without Bambu Studio on the computer,
-the wiki tools still work.
+You need [Node.js](https://nodejs.org) 18 or later. Without Bambu Studio on the computer, the wiki tools still work.
 
 <details open>
 <summary><b>Claude Desktop</b></summary>
@@ -52,14 +52,14 @@ Open Settings > Developer > Edit Config, add the server to `claude_desktop_confi
   "mcpServers": {
     "bambu-lab": {
       "command": "npx",
-      "args": ["-y", "github:Sh0oya/bambu-lab-mcp"]
+      "args": ["-y", "bambu-lab-mcp"]
     }
   }
 }
 ```
 
 On Windows, if Claude Desktop cannot start `npx`, use `"command": "cmd"` with
-`"args": ["/c", "npx", "-y", "github:Sh0oya/bambu-lab-mcp"]`.
+`"args": ["/c", "npx", "-y", "bambu-lab-mcp"]`.
 
 </details>
 
@@ -67,7 +67,7 @@ On Windows, if Claude Desktop cannot start `npx`, use `"command": "cmd"` with
 <summary><b>Claude Code</b></summary>
 
 ```bash
-claude mcp add --scope user bambu-lab -- npx -y github:Sh0oya/bambu-lab-mcp
+claude mcp add --scope user bambu-lab -- npx -y bambu-lab-mcp
 ```
 
 `claude mcp get bambu-lab` should then show `Connected`.
@@ -77,14 +77,14 @@ claude mcp add --scope user bambu-lab -- npx -y github:Sh0oya/bambu-lab-mcp
 <details>
 <summary><b>Cursor</b></summary>
 
-[Install with one click](https://cursor.com/en/install-mcp?name=bambu-lab&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImdpdGh1YjpTaDBveWEvYmFtYnUtbGFiLW1jcCJdfQ%3D%3D), or add the Claude Desktop block above to `~/.cursor/mcp.json`.
+[Install with one click](https://cursor.com/en/install-mcp?name=bambu-lab&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImJhbWJ1LWxhYi1tY3AiXX0%3D), or add the Claude Desktop block above to `~/.cursor/mcp.json`.
 
 </details>
 
 <details>
 <summary><b>VS Code (GitHub Copilot)</b></summary>
 
-[Install with one click](https://insiders.vscode.dev/redirect/mcp/install?name=bambu-lab&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22github%3ASh0oya%2Fbambu-lab-mcp%22%5D%7D), or add this to `.vscode/mcp.json`:
+[Install with one click](https://insiders.vscode.dev/redirect/mcp/install?name=bambu-lab&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22bambu-lab-mcp%22%5D%7D), or add this to `.vscode/mcp.json`:
 
 ```json
 {
@@ -92,7 +92,7 @@ claude mcp add --scope user bambu-lab -- npx -y github:Sh0oya/bambu-lab-mcp
     "bambu-lab": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "github:Sh0oya/bambu-lab-mcp"]
+      "args": ["-y", "bambu-lab-mcp"]
     }
   }
 }
@@ -103,7 +103,8 @@ claude mcp add --scope user bambu-lab -- npx -y github:Sh0oya/bambu-lab-mcp
 <details>
 <summary><b>Any other MCP client, or from a clone</b></summary>
 
-Run `npx -y github:Sh0oya/bambu-lab-mcp` as a stdio server. Or clone the repository:
+Run `npx -y bambu-lab-mcp` as a stdio server. The [official MCP Registry](https://registry.modelcontextprotocol.io)
+lists it as `io.github.Sh0oya/bambu-lab-mcp`. Or clone the repository:
 
 ```bash
 git clone https://github.com/Sh0oya/bambu-lab-mcp.git
